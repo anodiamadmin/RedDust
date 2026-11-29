@@ -1,0 +1,169 @@
+# ==========================================================
+# RedDust - EAS Build Upload Exclusions
+# Repository root: D:\RedDust
+# Mobile baseline: Expo SDK 56
+#
+# Preserve mobile source, assets, dependency lockfiles,
+# native configuration and existing EAS signing identity.
+# ==========================================================
+
+
+# ----------------------------------------------------------
+# Independent backend projects
+# Assumes neither is a mobile build-time dependency
+# ----------------------------------------------------------
+
+/reddust-auth-api
+/reddust-auth-api/**
+/reddust-gateway
+/reddust-gateway/**
+
+# ----------------------------------------------------------
+# Environments / secrets
+# ----------------------------------------------------------
+
+.env
+**/jwt-private.pem
+
+
+# ----------------------------------------------------------
+# Python dependencies and generated files
+# ----------------------------------------------------------
+
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+venv_windows/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+
+# ----------------------------------------------------------
+# Node.js / Next.js dependencies and caches
+# ----------------------------------------------------------
+
+node_modules/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+
+# ----------------------------------------------------------
+# Expo local development caches
+# ----------------------------------------------------------
+
+.expo/
+.expo-shared/
+
+
+# ----------------------------------------------------------
+# Android generated native build files
+# Preserve the actual Android native source and configuration
+# ----------------------------------------------------------
+
+/reddust-mobile/android/.gradle/
+/reddust-mobile/android/build/
+/reddust-mobile/android/app/build/
+/reddust-mobile/android/.cxx/
+/reddust-mobile/android/app/.cxx/
+/reddust-mobile/android/local.properties
+
+
+# ----------------------------------------------------------
+# iOS generated native build files
+# Preserve the actual iOS native source and configuration
+# ----------------------------------------------------------
+
+/reddust-mobile/ios/build/
+/reddust-mobile/ios/Pods/
+
+
+# ----------------------------------------------------------
+# Previously generated mobile build artifacts
+# ----------------------------------------------------------
+
+*.apk
+*.aab
+*.ipa
+
+
+# ----------------------------------------------------------
+# Data / artifacts
+# Downloaded corpus files are large; never upload them
+# ----------------------------------------------------------
+
+/data/downloads/*
+!/data/downloads/.gitkeep
+*.parquet
+
+
+# ----------------------------------------------------------
+# IDE / operating system files
+# ----------------------------------------------------------
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+
+# ----------------------------------------------------------
+# Logs and backup files
+# ----------------------------------------------------------
+
+*.log
+logs/
+.bkp
+*.bkp
+
+
+# ----------------------------------------------------------
+# System
+# ----------------------------------------------------------
+
+.thrilia
+
+
+# ----------------------------------------------------------
+# Microsoft Office temporary files
+# ----------------------------------------------------------
+
+~$*.docx
+~$*.pptx
+~$*.xlsx
+~$*
+~WRL*.tmp
+*.tmp
+
+
+# ----------------------------------------------------------
+# Dedicated folder for AI prompt files
+# ----------------------------------------------------------
+
+.ai_prompts/
+
+
+# ==========================================================
+# RedDust - Repository backups and documentation exclusions
+# ==========================================================
+
+/Archive
+/Archive/**
+
+/Docs
+/Docs/**
+
+/reddust-auth-api.zip
+
+# Git metadata
+.git
+.git/**
