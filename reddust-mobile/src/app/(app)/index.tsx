@@ -931,37 +931,124 @@ export default function HomeScreen() {
    * wait until ICE gathering is complete before
    * sending the SDP offer to FastAPI.
    */
+  // const waitForIceGatheringComplete = async (
+  //   pc: RTCPeerConnection,
+  //   signal: AbortSignal,
+  // ): Promise<void> => {
+  //   if (signal.aborted) throw new Error("CALL_CANCELLED");
+  //   if (pc.iceGatheringState === "complete") return;
+  //   const eventPc = pc as unknown as WebRTCPeerConnectionEventTarget;
+  //   await new Promise<void>((resolve, reject) => {
+  //     let finished = false;
+  //     let timer: ReturnType<typeof setTimeout>;
+  //     const finish = (error?: Error) => {
+  //       if (finished) return;
+  //       finished = true;
+  //       clearTimeout(timer);
+  //       eventPc.removeEventListener("icegatheringstatechange", check);
+  //       signal.removeEventListener("abort", onAbort);
+  //       if (error) reject(error);
+  //       else resolve();
+  //     };
+  //     const onAbort = () => finish(new Error("CALL_CANCELLED"));
+  //     const check = () => {
+  //       if (pc.iceGatheringState === "complete") finish();
+  //     };
+  //     timer = setTimeout(
+  //       () => finish(new Error("ICE_GATHERING_TIMEOUT")),
+  //       20000,
+  //     );
+  //     eventPc.addEventListener("icegatheringstatechange", check);
+  //     signal.addEventListener("abort", onAbort, { once: true });
+  //     if (signal.aborted) onAbort();
+  //     else check();
+  //   });
+  // };
+
   const waitForIceGatheringComplete = async (
     pc: RTCPeerConnection,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (signal.aborted) throw new Error("CALL_CANCELLED");
-    if (pc.iceGatheringState === "complete") return;
+    if (signal.aborted) {
+      throw new Error("CALL_CANCELLED");
+    }
+
+    console.log("Initial ICE gathering state:", pc.iceGatheringState);
+
+    if (pc.iceGatheringState === "complete") {
+      console.log("ICE gathering already complete");
+      return;
+    }
+
     const eventPc = pc as unknown as WebRTCPeerConnectionEventTarget;
+    const startedAt = Date.now();
+
     await new Promise<void>((resolve, reject) => {
       let finished = false;
       let timer: ReturnType<typeof setTimeout>;
+      let pollTimer: ReturnType<typeof setInterval>;
+
       const finish = (error?: Error) => {
         if (finished) return;
+
         finished = true;
+
         clearTimeout(timer);
+        clearInterval(pollTimer);
+
         eventPc.removeEventListener("icegatheringstatechange", check);
+
         signal.removeEventListener("abort", onAbort);
-        if (error) reject(error);
-        else resolve();
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
       };
-      const onAbort = () => finish(new Error("CALL_CANCELLED"));
+
+      const onAbort = () => {
+        console.log("ICE gathering cancelled");
+        finish(new Error("CALL_CANCELLED"));
+      };
+
       const check = () => {
-        if (pc.iceGatheringState === "complete") finish();
+        console.log(
+          "ICE gathering state:",
+          pc.iceGatheringState,
+          "Elapsed seconds:",
+          Math.round((Date.now() - startedAt) / 1000),
+        );
+
+        if (pc.iceGatheringState === "complete") {
+          finish();
+        }
       };
-      timer = setTimeout(
-        () => finish(new Error("ICE_GATHERING_TIMEOUT")),
-        20000,
-      );
+
+      // Temporary diagnostic timeout: 60 seconds.
+      timer = setTimeout(() => {
+        console.warn(
+          "ICE gathering timeout. Final state:",
+          pc.iceGatheringState,
+        );
+
+        finish(new Error("ICE_GATHERING_TIMEOUT"));
+      }, 60000);
+
+      // Diagnostic fallback if the native event is missed.
+      pollTimer = setInterval(check, 2000);
+
       eventPc.addEventListener("icegatheringstatechange", check);
-      signal.addEventListener("abort", onAbort, { once: true });
-      if (signal.aborted) onAbort();
-      else check();
+
+      signal.addEventListener("abort", onAbort, {
+        once: true,
+      });
+
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        check();
+      }
     });
   };
 
@@ -1208,10 +1295,28 @@ export default function HomeScreen() {
       console.log(
         `WebRTC signaling complete. Audio tracks: ${audioTracks.length}`,
       );
-    } catch {
+      // } catch {
+      //   if (attempt === callAttemptRef.current) {
+      //     stopMicrophone();
+      //     setStatus("Microphone/WebRTC operation failed");
+      //   }
+      // } finally {
+    } catch (error) {
       if (attempt === callAttemptRef.current) {
+        const iceTimedOut =
+          error instanceof Error && error.message === "ICE_GATHERING_TIMEOUT";
+
+        console.warn(
+          iceTimedOut ? "ICE_GATHERING_TIMEOUT" : "WEBRTC_OPERATION_FAILED",
+        );
+
         stopMicrophone();
-        setStatus("Microphone/WebRTC operation failed");
+
+        setStatus(
+          iceTimedOut
+            ? "ICE gathering timed out. Check STUN/TURN connectivity."
+            : "Microphone/WebRTC operation failed",
+        );
       }
     } finally {
       if (offerTimer !== undefined) clearTimeout(offerTimer);
