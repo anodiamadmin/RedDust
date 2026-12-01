@@ -35,11 +35,11 @@ export function getInstallationId(): Promise<string> {
 }
 
 // TEMPORARY TEST - remove after verification.
-export async function checkInstallationId() {
-  const [a, b] = await Promise.all([getInstallationId(), getInstallationId()]);
-  if (a !== b || a.length !== 36 || !UUID.test(a)) {
-    throw new Error("INSTALLATION_ID_TEST_FAILED");
-  }
-  console.log("Installation ID check: PASS");
-  return a; // Inspect locally in debugger only.
-}
+// export async function checkInstallationId() {
+//   const [a, b] = await Promise.all([getInstallationId(), getInstallationId()]);
+//   if (a !== b || a.length !== 36 || !UUID.test(a)) {
+//     throw new Error("INSTALLATION_ID_TEST_FAILED");
+//   }
+//   console.log("Installation ID check: PASS");
+//   return a; // Inspect locally in debugger only.
+// }

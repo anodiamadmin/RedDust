@@ -34,3 +34,8 @@ export const WEB_CLIENT_ID =
 if (!WEB_CLIENT_ID?.endsWith(".apps.googleusercontent.com")) {
   throw new Error("Missing or invalid Google Web client ID");
 }
+export const IOS_CLIENT_ID =
+  process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+if (IOS_CLIENT_ID && !IOS_CLIENT_ID.endsWith(".apps.googleusercontent.com")) {
+  throw new Error("Invalid Google iOS client ID");
+}
