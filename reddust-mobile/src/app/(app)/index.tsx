@@ -622,10 +622,10 @@
 //   );
 // }
 
-// ===== ACTIVE IMPLEMENTATION — Step 19D.8.11 / Expo SDK 56 =====
+// ===== ACTIVE IMPLEMENTATION — Steps 19D.8.11 and 19D.8A.10 / Expo SDK 56 =====
 
 import { useEffect, useRef, useState } from "react";
-import { Button, PermissionsAndroid, Platform, Text, View } from "react-native";
+import { PermissionsAndroid, Platform } from "react-native";
 
 import InCallManager from "react-native-incall-manager";
 
@@ -638,6 +638,7 @@ import {
 
 import { GATEWAY_BASE } from "@/config/endpoints";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { CallScreen } from "@/ui/CallScreen";
 
 /*
  * react-native-webrtc@124.x has a TypeScript typing issue where
@@ -692,7 +693,8 @@ export default function HomeScreen() {
 
   const remoteStreamRef = useRef<MediaStream | null>(null);
 
-  const [speakerOn, setSpeakerOn] = useState(true);
+  const [speakerOn, setSpeakerOn] = useState(false);
+  const speakerRouteRef = useRef(false);
 
   /*
    * Step 19A — toggle the WebRTC call audio
@@ -700,17 +702,11 @@ export default function HomeScreen() {
    */
   const toggleSpeakerRoute = () => {
     if (!localStreamRef.current || logoutPendingRef.current) return;
-    const nextSpeakerOn = !speakerOn;
-
-    InCallManager.setForceSpeakerphoneOn(nextSpeakerOn);
-
-    setSpeakerOn(nextSpeakerOn);
-
-    console.log("Audio output:", nextSpeakerOn ? "LOUDSPEAKER" : "EARPIECE");
-
-    setStatus(
-      nextSpeakerOn ? "Audio output: Loudspeaker" : "Audio output: Earpiece",
-    );
+    const next = !speakerRouteRef.current;
+    InCallManager.setForceSpeakerphoneOn(next);
+    speakerRouteRef.current = next;
+    setSpeakerOn(next);
+    console.log("Requested audio route:", next ? "SPEAKER" : "EARPIECE");
   };
 
   /*
@@ -931,87 +927,30 @@ export default function HomeScreen() {
    * wait until ICE gathering is complete before
    * sending the SDP offer to FastAPI.
    */
-  // const waitForIceGatheringComplete = async (
-  //   pc: RTCPeerConnection,
-  //   signal: AbortSignal,
-  // ): Promise<void> => {
-  //   if (signal.aborted) throw new Error("CALL_CANCELLED");
-  //   if (pc.iceGatheringState === "complete") return;
-  //   const eventPc = pc as unknown as WebRTCPeerConnectionEventTarget;
-  //   await new Promise<void>((resolve, reject) => {
-  //     let finished = false;
-  //     let timer: ReturnType<typeof setTimeout>;
-  //     const finish = (error?: Error) => {
-  //       if (finished) return;
-  //       finished = true;
-  //       clearTimeout(timer);
-  //       eventPc.removeEventListener("icegatheringstatechange", check);
-  //       signal.removeEventListener("abort", onAbort);
-  //       if (error) reject(error);
-  //       else resolve();
-  //     };
-  //     const onAbort = () => finish(new Error("CALL_CANCELLED"));
-  //     const check = () => {
-  //       if (pc.iceGatheringState === "complete") finish();
-  //     };
-  //     timer = setTimeout(
-  //       () => finish(new Error("ICE_GATHERING_TIMEOUT")),
-  //       20000,
-  //     );
-  //     eventPc.addEventListener("icegatheringstatechange", check);
-  //     signal.addEventListener("abort", onAbort, { once: true });
-  //     if (signal.aborted) onAbort();
-  //     else check();
-  //   });
-  // };
-
   const waitForIceGatheringComplete = async (
     pc: RTCPeerConnection,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (signal.aborted) {
-      throw new Error("CALL_CANCELLED");
-    }
-
+    if (signal.aborted) throw new Error("CALL_CANCELLED");
     console.log("Initial ICE gathering state:", pc.iceGatheringState);
-
-    if (pc.iceGatheringState === "complete") {
-      console.log("ICE gathering already complete");
-      return;
-    }
-
+    if (pc.iceGatheringState === "complete") return;
     const eventPc = pc as unknown as WebRTCPeerConnectionEventTarget;
     const startedAt = Date.now();
-
     await new Promise<void>((resolve, reject) => {
       let finished = false;
       let timer: ReturnType<typeof setTimeout>;
       let pollTimer: ReturnType<typeof setInterval>;
-
       const finish = (error?: Error) => {
         if (finished) return;
-
         finished = true;
-
         clearTimeout(timer);
         clearInterval(pollTimer);
-
         eventPc.removeEventListener("icegatheringstatechange", check);
-
         signal.removeEventListener("abort", onAbort);
-
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
+        if (error) reject(error);
+        else resolve();
       };
-
-      const onAbort = () => {
-        console.log("ICE gathering cancelled");
-        finish(new Error("CALL_CANCELLED"));
-      };
-
+      const onAbort = () => finish(new Error("CALL_CANCELLED"));
       const check = () => {
         console.log(
           "ICE gathering state:",
@@ -1019,36 +958,21 @@ export default function HomeScreen() {
           "Elapsed seconds:",
           Math.round((Date.now() - startedAt) / 1000),
         );
-
-        if (pc.iceGatheringState === "complete") {
-          finish();
-        }
+        if (pc.iceGatheringState === "complete") finish();
       };
-
-      // Temporary diagnostic timeout: 60 seconds.
+      // Temporary diagnostic timeout from the earlier ICE troubleshooting.
       timer = setTimeout(() => {
         console.warn(
           "ICE gathering timeout. Final state:",
           pc.iceGatheringState,
         );
-
         finish(new Error("ICE_GATHERING_TIMEOUT"));
       }, 60000);
-
-      // Diagnostic fallback if the native event is missed.
       pollTimer = setInterval(check, 2000);
-
       eventPc.addEventListener("icegatheringstatechange", check);
-
-      signal.addEventListener("abort", onAbort, {
-        once: true,
-      });
-
-      if (signal.aborted) {
-        onAbort();
-      } else {
-        check();
-      }
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+      else check();
     });
   };
 
@@ -1062,6 +986,7 @@ export default function HomeScreen() {
     peerConnectionRef.current = null;
     pc?.close();
     remoteStreamRef.current = null;
+    speakerRouteRef.current = false;
     InCallManager.stop();
   };
 
@@ -1074,6 +999,7 @@ export default function HomeScreen() {
       return;
     startingRef.current = true;
     setStarting(true);
+    setStatus("Requesting microphone permission…");
     const attempt = ++callAttemptRef.current;
     const controller = new AbortController();
     callAbortRef.current = controller;
@@ -1094,17 +1020,16 @@ export default function HomeScreen() {
       /*
        * Step 19A — initialise call audio routing.
        *
-       * RedDust defaults to the loudspeaker.
+       * RedDust requests the earpiece by default.
        */
       InCallManager.start({
         media: "audio",
       });
 
-      InCallManager.setForceSpeakerphoneOn(true);
-
-      setSpeakerOn(true);
-
-      console.log("Audio routing started: LOUDSPEAKER");
+      InCallManager.setForceSpeakerphoneOn(false);
+      speakerRouteRef.current = false;
+      setSpeakerOn(false);
+      console.log("Requested audio route: EARPIECE");
 
       setStatus("Starting microphone...");
 
@@ -1295,23 +1220,14 @@ export default function HomeScreen() {
       console.log(
         `WebRTC signaling complete. Audio tracks: ${audioTracks.length}`,
       );
-      // } catch {
-      //   if (attempt === callAttemptRef.current) {
-      //     stopMicrophone();
-      //     setStatus("Microphone/WebRTC operation failed");
-      //   }
-      // } finally {
     } catch (error) {
       if (attempt === callAttemptRef.current) {
         const iceTimedOut =
           error instanceof Error && error.message === "ICE_GATHERING_TIMEOUT";
-
         console.warn(
           iceTimedOut ? "ICE_GATHERING_TIMEOUT" : "WEBRTC_OPERATION_FAILED",
         );
-
         stopMicrophone();
-
         setStatus(
           iceTimedOut
             ? "ICE gathering timed out. Check STUN/TURN connectivity."
@@ -1334,7 +1250,8 @@ export default function HomeScreen() {
     cleanupCallResources();
     setStarting(false);
     setStream(null);
-    setSpeakerOn(true);
+    speakerRouteRef.current = false;
+    setSpeakerOn(false);
     setStatus("Microphone and PeerConnection stopped");
   };
 
@@ -1361,63 +1278,21 @@ export default function HomeScreen() {
   };
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 24,
-        gap: 20,
+    <CallScreen
+      name={user?.display_name || "RedDust user"}
+      status={status}
+      starting={starting}
+      hasStream={stream !== null}
+      speakerOn={speakerOn}
+      logoutPending={logoutPending}
+      onStart={() => {
+        void startMicrophone();
       }}
-    >
-      <Text
-        style={{
-          fontSize: 22,
-          fontWeight: "bold",
-        }}
-      >
-        RedDust WebRTC Test
-      </Text>
-
-      <Text>Signed in as: {user?.display_name || "RedDust user"}</Text>
-      <Text>{status}</Text>
-
-      <Button
-        title="Sign Out"
-        onPress={() => {
-          void handleSignOut();
-        }}
-        disabled={logoutPending}
-      />
-
-      <Button
-        title="Start Microphone"
-        onPress={startMicrophone}
-        disabled={starting || stream !== null || logoutPending}
-      />
-
-      <Button
-        title="Stop Microphone"
-        onPress={stopMicrophone}
-        disabled={(!starting && stream === null) || logoutPending}
-      />
-
-      <View
-        style={{
-          position: "absolute",
-          left: 24,
-          right: 24,
-          bottom: 32,
-        }}
-      >
-        <Button
-          title={
-            speakerOn ? "Audio Output: Loudspeaker" : "Audio Output: Earpiece"
-          }
-          onPress={toggleSpeakerRoute}
-          disabled={stream === null || logoutPending}
-        />
-      </View>
-    </View>
+      onStop={stopMicrophone}
+      onSpeaker={toggleSpeakerRoute}
+      onSignOut={() => {
+        void handleSignOut();
+      }}
+    />
   );
 }
