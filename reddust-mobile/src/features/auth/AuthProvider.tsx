@@ -1,22 +1,22 @@
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import {
-    createContext,
-    useCallback,
-    useContext,
-    useEffect,
-    useRef,
-    useState,
-    type PropsWithChildren,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PropsWithChildren,
 } from "react";
 import { AppState } from "react-native";
 import { logoutSession, type RedDustUser } from "./authApi";
 import { performGoogleLogin } from "./googleLogin";
 import {
-    commitGoogleSession,
-    eraseStoredSession,
-    renewStoredSession,
-    restoreStoredSession,
-    type ActiveSession,
+  commitGoogleSession,
+  eraseStoredSession,
+  renewStoredSession,
+  restoreStoredSession,
+  type ActiveSession,
 } from "./sessionManager";
 
 type Phase = "bootstrapping" | "signedOut" | "signedIn";
@@ -29,6 +29,10 @@ type ContextValue = View & {
   warning: string | null;
   signIn: () => Promise<"success" | "cancelled">;
   signOut: () => Promise<void>;
+  // STEP 19D.13A.3 J — EDIT 1 OF 3: expose a typed, asynchronous accessor.
+  // Callers request the current RedDust access token only when needed;
+  // the token itself is not added to the public context view or React state.
+  getAccessToken: () => Promise<string>;
 };
 const signedOut: View = { phase: "signedOut", user: null, expiresAt: null };
 const AuthContext = createContext<ContextValue | null>(null);
@@ -143,6 +147,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  // STEP 19D.13A.3 J — EDIT 2 OF 3: memory-only access-token accessor.
+  const getAccessToken = useCallback(async (): Promise<string> => {
+    // Reject requests if logout is in progress or no session is available.
+    if (signOutPending.current || !current.current)
+      throw new Error("NOT_SIGNED_IN");
+
+    // Reuse the existing refresh flow if the token expires within 60 seconds.
+    // renew() already deduplicates concurrent refresh requests.
+    if (current.current.expiresAt <= Date.now() + 60000) await renew();
+
+    // Read the current session again after the await: refresh or logout may
+    // have changed it. Never return a missing or expired access token.
+    const session = current.current;
+    if (!session || session.expiresAt <= Date.now())
+      throw new Error("ACCESS_TOKEN_UNAVAILABLE");
+
+    // Return the in-memory RedDust access token, not a Google ID token or
+    // refresh token. Callers must not log or persist the returned credential.
+    return session.accessToken;
+  }, [renew]);
+
   const signOut = useCallback(async (): Promise<void> => {
     if (signOutPending.current) return signOutPending.current;
     epoch.current += 1;
@@ -208,7 +233,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [view.phase, view.expiresAt, renew]);
 
   return (
-    <AuthContext.Provider value={{ ...view, warning, signIn, signOut }}>
+    // STEP 19D.13A.3 J — EDIT 3 OF 3: publish the accessor via useAuth().
+    <AuthContext.Provider
+      value={{ ...view, warning, signIn, signOut, getAccessToken }}
+    >
       {children}
     </AuthContext.Provider>
   );

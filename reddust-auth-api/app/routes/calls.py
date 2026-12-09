@@ -7,9 +7,9 @@ from app.dependencies.auth import Principal, fail, get_current_principal
 from app.models import call_sessions
 from app.runtime import get_engine
 from app.schemas import CallSessionResponse, CreateCallRequest, EndCallRequest
-
+ 
 router = APIRouter(prefix="/v1/calls", tags=["calls"])
-
+ 
 @router.post("", response_model=CallSessionResponse, status_code=201)
 def create_call(
     payload: CreateCallRequest,
@@ -28,7 +28,7 @@ def create_call(
             )
         ).mappings().one()
     return CallSessionResponse(**dict(row))
-
+ 
 @router.post("/{id}/end", response_model=CallSessionResponse, status_code=200,
              responses={404: {"description": "Call missing or not owned"}})
 def end_call(
@@ -42,7 +42,8 @@ def end_call(
             update(call_sessions).where(
                 call_sessions.c["id"] == id,
                 call_sessions.c["user_id"] == principal.user_id,
-                call_sessions.c["status"] != "ended",
+                call_sessions.c["auth_session_id"] == principal.auth_session_id,
+                call_sessions.c["status"].in_(["starting", "active"]),
             ).values(
                 status="ended", ended_at=datetime.now(timezone.utc),
                 end_reason=payload.reason,
@@ -62,7 +63,8 @@ def end_call(
                 ).where(
                     call_sessions.c["id"] == id,
                     call_sessions.c["user_id"] == principal.user_id,
-                    call_sessions.c["status"] == "ended",
+                    call_sessions.c["auth_session_id"] == principal.auth_session_id,
+                    call_sessions.c["status"].in_(["ended", "failed"]),
                 )
             ).mappings().one_or_none()
         if result is None:
