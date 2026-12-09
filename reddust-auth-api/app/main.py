@@ -10,7 +10,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
-from app.routes import auth, calls, health, users
+# REPLACE the existing route import:
+# from app.routes import auth, calls, health, users
+from app.routes import auth, calls, health, users, internal_gateway
+
 
 # ---------------------------------------------------------
 # 1. Create the FastAPI application
@@ -37,6 +40,10 @@ app.include_router(users.router)
 # POST /v1/calls
 # POST /v1/calls/{id}/end
 app.include_router(calls.router)
+# ADD this immediately after app.include_router(calls.router):
+# Protected service-to-service Gateway authorization (NOT public mobile API).
+app.include_router(internal_gateway.router)
+
 
 # ---------------------------------------------------------
 # 3. Safe request-validation error handler

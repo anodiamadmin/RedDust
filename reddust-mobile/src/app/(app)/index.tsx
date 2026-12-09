@@ -638,6 +638,8 @@ import {
 
 import { GATEWAY_BASE } from "@/config/endpoints";
 import { useAuth } from "@/features/auth/AuthProvider";
+// Step 19D.13A.3 K — EDIT 1: authenticated call lifecycle API.
+import { createCall, endCall } from "@/features/calls/callApi";
 
 /*
  * react-native-webrtc@124.x has a TypeScript typing issue where
@@ -676,12 +678,17 @@ interface WebRTCPeerConnectionEventTarget {
 }
 
 export default function HomeScreen() {
-  const { user, signOut } = useAuth();
+  // Step 19D.13A.3 K — EDIT 2: obtain the memory-only RedDust JWT accessor.
+  const { user, signOut, getAccessToken } = useAuth();
   const localStreamRef = useRef<MediaStream | null>(null);
   const callAttemptRef = useRef(0);
   const startingRef = useRef(false);
   const logoutPendingRef = useRef(false);
   const callAbortRef = useRef<AbortController | null>(null);
+  // Step 19D.13A.3 K — EDIT 3: track the server-side call UUID.
+  const callIdRef = useRef<string | null>(null);
+  // Share an in-progress remote end operation with sign-out.
+  const stopPendingRef = useRef<Promise<void> | null>(null);
   const [starting, setStarting] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [status, setStatus] = useState("Microphone not started");
@@ -1068,6 +1075,7 @@ export default function HomeScreen() {
   const startMicrophone = async () => {
     if (
       startingRef.current ||
+      stopPendingRef.current ||
       localStreamRef.current ||
       logoutPendingRef.current
     )
@@ -1090,6 +1098,19 @@ export default function HomeScreen() {
 
         return;
       }
+
+      // Step 19D.13A.3 K — EDIT 4: create the authoritative call before
+      // starting native audio routing or allocating a local peer.
+      const createToken = await getAccessToken();
+      if (attempt !== callAttemptRef.current || controller.signal.aborted)
+        return;
+      const newCall = await createCall(createToken, controller.signal);
+      if (attempt !== callAttemptRef.current || controller.signal.aborted) {
+        // A late create response must not resurrect a cancelled call.
+        void endCall(createToken, newCall.id, "error").catch(() => undefined);
+        return;
+      }
+      callIdRef.current = newCall.id;
 
       /*
        * Step 19A — initialise call audio routing.
@@ -1226,17 +1247,31 @@ export default function HomeScreen() {
        */
       setStatus("Sending WebRTC offer to gateway...");
 
+      // Step 19D.13A.3 K — EDIT 5: send the user JWT and call UUID.
+      // Never transmit bearer credentials over plain HTTP.
+      if (!gatewayUrl.startsWith("https://")) {
+        throw new Error("GATEWAY_HTTPS_REQUIRED");
+      }
+      const offerToken = await getAccessToken();
+      if (attempt !== callAttemptRef.current || controller.signal.aborted)
+        return;
+      const callId = callIdRef.current;
+      if (!callId) throw new Error("CALL_ID_UNAVAILABLE");
+
       // Bound signaling (including response body); never retry automatically.
       offerTimer = setTimeout(() => controller.abort(), 30000);
       const response = await fetch(`${gatewayUrl}/offer`, {
         method: "POST",
         signal: controller.signal,
+        redirect: "error",
 
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${offerToken}`,
         },
 
         body: JSON.stringify({
+          call_id: callId,
           sdp: localDescription.sdp,
           type: localDescription.type,
         }),
@@ -1258,15 +1293,28 @@ export default function HomeScreen() {
        *   "type": "answer"
        * }
        */
-      const answer = await response.json();
+      // Step 19D.13A.3 K — EDIT 6: the protected answer also carries call_id.
+      const answer: unknown = await response.json();
       if (attempt !== callAttemptRef.current) return;
       clearTimeout(offerTimer);
       offerTimer = undefined;
       if (controller.signal.aborted) throw new Error("OFFER_TIMEOUT");
 
+      if (!answer || typeof answer !== "object")
+        throw new Error("INVALID_ANSWER");
+      const parsed = answer as Record<string, unknown>;
+      if (
+        parsed.call_id !== callIdRef.current ||
+        parsed.call_id !== callId ||
+        parsed.type !== "answer" ||
+        typeof parsed.sdp !== "string" ||
+        !parsed.sdp
+      ) {
+        throw new Error("INVALID_GATEWAY_ANSWER");
+      }
       console.log("Gateway answer received");
 
-      console.log("Answer type:", answer.type);
+      console.log("Answer type:", parsed.type);
 
       /*
        * Step 15 — apply the gateway's
@@ -1274,7 +1322,13 @@ export default function HomeScreen() {
        */
       setStatus("Applying gateway WebRTC answer...");
 
-      await pc.setRemoteDescription(new RTCSessionDescription(answer));
+      // Step 19D.13A.3 K — EDIT 7: apply only verified SDP and type.
+      await pc.setRemoteDescription(
+        new RTCSessionDescription({
+          type: "answer",
+          sdp: parsed.sdp as string,
+        }),
+      );
       if (attempt !== callAttemptRef.current) return;
 
       console.log("Remote description set");
@@ -1310,7 +1364,8 @@ export default function HomeScreen() {
           iceTimedOut ? "ICE_GATHERING_TIMEOUT" : "WEBRTC_OPERATION_FAILED",
         );
 
-        stopMicrophone();
+        // Step 19D.13A.3 K — EDIT 9: clean up local media and end failed call.
+        void stopMicrophone("error");
 
         setStatus(
           iceTimedOut
@@ -1328,29 +1383,66 @@ export default function HomeScreen() {
     }
   };
 
-  const stopMicrophone = () => {
-    callAttemptRef.current += 1;
+  // Step 19D.13A.3 K — EDIT 8: local teardown first, then authenticated
+  // server-side end. Reuse any in-flight stop so logout can await it.
+  const stopMicrophone = async (
+    reason: "user_hangup" | "error" = "user_hangup",
+  ): Promise<void> => {
+    if (stopPendingRef.current) return stopPendingRef.current;
+    const stoppedAttempt = ++callAttemptRef.current;
     startingRef.current = false;
+    const callId = callIdRef.current;
+    callIdRef.current = null;
     cleanupCallResources();
     setStarting(false);
     setStream(null);
+    // This Button-based screen has no speakerRouteRef; preserve its
+    // original default loudspeaker state for the next call.
     setSpeakerOn(true);
     setStatus("Microphone and PeerConnection stopped");
+
+    if (!callId) return;
+    const task = (async () => {
+      try {
+        const token = await getAccessToken();
+        await endCall(token, callId, reason);
+      } catch {
+        if (stoppedAttempt === callAttemptRef.current) {
+          setStatus("Local media stopped; remote call end unconfirmed");
+        }
+      }
+    })();
+    stopPendingRef.current = task;
+    try {
+      await task;
+    } finally {
+      if (stopPendingRef.current === task) stopPendingRef.current = null;
+    }
   };
 
+  // Step 19D.13A.3 K — additional unmount cleanup: invalidate late
+  // callbacks, clear the call UUID, close media, then best-effort end.
   useEffect(() => {
     return () => {
       callAttemptRef.current += 1;
+      const orphan = callIdRef.current;
+      callIdRef.current = null;
       cleanupCallResources();
+      if (orphan) {
+        void getAccessToken()
+          .then((token) => endCall(token, orphan, "error"))
+          .catch(() => undefined);
+      }
     };
-  }, []);
+  }, [getAccessToken]);
 
   const handleSignOut = async () => {
     if (logoutPendingRef.current) return;
     logoutPendingRef.current = true;
     setLogoutPending(true);
-    stopMicrophone();
     try {
+      // Step 19D.13A.3 K — EDIT 10: end call before revoking user session.
+      await stopMicrophone();
       await signOut();
     } catch {
       setStatus("Signed out; local credential cleanup needs review");
@@ -1398,7 +1490,10 @@ export default function HomeScreen() {
 
       <Button
         title="Stop Microphone"
-        onPress={stopMicrophone}
+        onPress={() => {
+          // Step 19D.13A.3 K — EDIT 11: Button version of the void onStop handler.
+          void stopMicrophone();
+        }}
         disabled={(!starting && stream === null) || logoutPending}
       />
 
