@@ -1,0 +1,11 @@
+# Allow only files actually needed by the Gateway image.
+# In particular, .env, .env.example, .git, credentials and .venv cannot enter the build context.
+*
+!requirements.txt
+!app/
+!app/**
+
+# Remove compiled Python files (last matching rule wins).
+**/__pycache__/
+**/__pycache__/**
+**/*.py[cod]
