@@ -7,6 +7,7 @@ type Props = {
   name: string;
   status: string;
   starting: boolean;
+  ending: boolean;
   hasStream: boolean;
   speakerOn: boolean;
   logoutPending: boolean;
@@ -19,7 +20,10 @@ export function CallScreen(p: Props) {
   const { c, type, radius } = useRedDustTheme();
   const active = p.starting || p.hasStream;
   const routeDisabled = !p.hasStream || p.logoutPending;
-  const callLabel = p.starting
+  const callDisabled = p.logoutPending || p.ending;
+  const callLabel = p.ending
+    ? "Ending call…"
+    : p.starting
     ? "Cancel call"
     : p.hasStream
       ? "Hang up"
@@ -66,8 +70,8 @@ export function CallScreen(p: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={callLabel}
-            accessibilityState={{ disabled: p.logoutPending }}
-            disabled={p.logoutPending}
+            accessibilityState={{ disabled: callDisabled }}
+            disabled={callDisabled}
             onPress={active ? p.onStop : p.onStart}
             style={({ pressed }) => ({
               width: 112,
@@ -75,8 +79,8 @@ export function CallScreen(p: Props) {
               borderRadius: 56,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: active ? c.red : c.green,
-              opacity: p.logoutPending ? 0.5 : pressed ? 0.78 : 1,
+              backgroundColor: active || p.ending ? c.red : c.green,
+              opacity: callDisabled ? 0.5 : pressed ? 0.78 : 1,
             })}
           >
             <FontAwesome
