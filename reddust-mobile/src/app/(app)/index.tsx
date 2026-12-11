@@ -625,7 +625,7 @@
 // ===== ACTIVE IMPLEMENTATION — Step 19D.8.11 / Expo SDK 56 =====
 
 import { useEffect, useRef, useState } from "react";
-import { Button, PermissionsAndroid, Platform, Text, View } from "react-native";
+import { PermissionsAndroid, Platform } from "react-native";
 
 import InCallManager from "react-native-incall-manager";
 
@@ -638,6 +638,7 @@ import {
 
 import { GATEWAY_BASE } from "@/config/endpoints";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { CallScreen } from "@/ui/CallScreen";
 // Step 19D.13A.3 K — EDIT 1: authenticated call lifecycle API.
 import { createCall, endCall } from "@/features/calls/callApi";
 
@@ -690,6 +691,7 @@ export default function HomeScreen() {
   // Share an in-progress remote end operation with sign-out.
   const stopPendingRef = useRef<Promise<void> | null>(null);
   const [starting, setStarting] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [status, setStatus] = useState("Microphone not started");
 
@@ -699,7 +701,8 @@ export default function HomeScreen() {
 
   const remoteStreamRef = useRef<MediaStream | null>(null);
 
-  const [speakerOn, setSpeakerOn] = useState(true);
+  const [speakerOn, setSpeakerOn] = useState(false);
+  const speakerRouteRef = useRef(false);
 
   /*
    * Step 19A — toggle the WebRTC call audio
@@ -707,10 +710,11 @@ export default function HomeScreen() {
    */
   const toggleSpeakerRoute = () => {
     if (!localStreamRef.current || logoutPendingRef.current) return;
-    const nextSpeakerOn = !speakerOn;
+    const nextSpeakerOn = !speakerRouteRef.current;
 
     InCallManager.setForceSpeakerphoneOn(nextSpeakerOn);
 
+    speakerRouteRef.current = nextSpeakerOn;
     setSpeakerOn(nextSpeakerOn);
 
     console.log("Audio output:", nextSpeakerOn ? "LOUDSPEAKER" : "EARPIECE");
@@ -1069,6 +1073,7 @@ export default function HomeScreen() {
     peerConnectionRef.current = null;
     pc?.close();
     remoteStreamRef.current = null;
+    speakerRouteRef.current = false;
     InCallManager.stop();
   };
 
@@ -1082,6 +1087,7 @@ export default function HomeScreen() {
       return;
     startingRef.current = true;
     setStarting(true);
+    setStatus("Requesting microphone permission…");
     const attempt = ++callAttemptRef.current;
     const controller = new AbortController();
     callAbortRef.current = controller;
@@ -1115,17 +1121,16 @@ export default function HomeScreen() {
       /*
        * Step 19A — initialise call audio routing.
        *
-       * RedDust defaults to the loudspeaker.
+       * RedDust requests the earpiece by default.
        */
       InCallManager.start({
         media: "audio",
       });
 
-      InCallManager.setForceSpeakerphoneOn(true);
-
-      setSpeakerOn(true);
-
-      console.log("Audio routing started: LOUDSPEAKER");
+      InCallManager.setForceSpeakerphoneOn(false);
+      speakerRouteRef.current = false;
+      setSpeakerOn(false);
+      console.log("Requested audio route: EARPIECE");
 
       setStatus("Starting microphone...");
 
@@ -1396,12 +1401,11 @@ export default function HomeScreen() {
     cleanupCallResources();
     setStarting(false);
     setStream(null);
-    // This Button-based screen has no speakerRouteRef; preserve its
-    // original default loudspeaker state for the next call.
-    setSpeakerOn(true);
+    setSpeakerOn(false);
     setStatus("Microphone and PeerConnection stopped");
 
     if (!callId) return;
+    setEnding(true);
     const task = (async () => {
       try {
         const token = await getAccessToken();
@@ -1416,7 +1420,10 @@ export default function HomeScreen() {
     try {
       await task;
     } finally {
-      if (stopPendingRef.current === task) stopPendingRef.current = null;
+      if (stopPendingRef.current === task) {
+        stopPendingRef.current = null;
+        setEnding(false);
+      }
     }
   };
 
@@ -1453,66 +1460,24 @@ export default function HomeScreen() {
   };
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 24,
-        gap: 20,
+    <CallScreen
+      name={user?.display_name || "RedDust user"}
+      status={status}
+      starting={starting}
+      ending={ending}
+      hasStream={stream !== null}
+      speakerOn={speakerOn}
+      logoutPending={logoutPending}
+      onStart={() => {
+        void startMicrophone();
       }}
-    >
-      <Text
-        style={{
-          fontSize: 22,
-          fontWeight: "bold",
-        }}
-      >
-        RedDust WebRTC Test
-      </Text>
-
-      <Text>Signed in as: {user?.display_name || "RedDust user"}</Text>
-      <Text>{status}</Text>
-
-      <Button
-        title="Sign Out"
-        onPress={() => {
-          void handleSignOut();
-        }}
-        disabled={logoutPending}
-      />
-
-      <Button
-        title="Start Microphone"
-        onPress={startMicrophone}
-        disabled={starting || stream !== null || logoutPending}
-      />
-
-      <Button
-        title="Stop Microphone"
-        onPress={() => {
-          // Step 19D.13A.3 K — EDIT 11: Button version of the void onStop handler.
-          void stopMicrophone();
-        }}
-        disabled={(!starting && stream === null) || logoutPending}
-      />
-
-      <View
-        style={{
-          position: "absolute",
-          left: 24,
-          right: 24,
-          bottom: 32,
-        }}
-      >
-        <Button
-          title={
-            speakerOn ? "Audio Output: Loudspeaker" : "Audio Output: Earpiece"
-          }
-          onPress={toggleSpeakerRoute}
-          disabled={stream === null || logoutPending}
-        />
-      </View>
-    </View>
+      onStop={() => {
+        void stopMicrophone();
+      }}
+      onSpeaker={toggleSpeakerRoute}
+      onSignOut={() => {
+        void handleSignOut();
+      }}
+    />
   );
 }

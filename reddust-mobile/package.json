@@ -5,6 +5,7 @@
   "dependencies": {
     "@config-plugins/react-native-webrtc": "15.0.2",
     "@expo/ui": "56.0.26",
+    "@expo/vector-icons": "^15.0.2",
     "@react-native-google-signin/google-signin": "16.1.5",
     "expo": "~56.0.24",
     "expo-constants": "~56.0.25",
@@ -36,6 +37,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~56.0.4",
     "typescript": "~6.0.3"
   },
   "scripts": {
