@@ -138,7 +138,7 @@ async def root():
  
 @app.get("/healthz")
 async def healthz():
-    return {"status": "all-ok", "service": "reddust-gateway-here"}
+    return {"status": "ok", "service": "reddust-gateway"}
  
  
 @app.post("/offer", response_model=Answer)
