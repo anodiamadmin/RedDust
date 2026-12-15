@@ -8,7 +8,8 @@ import httpx
 from dotenv import load_dotenv
 from pathlib import Path
  
-load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+# load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
  
  
 @dataclass(frozen=True)
