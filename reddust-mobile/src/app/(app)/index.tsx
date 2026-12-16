@@ -811,6 +811,40 @@ export default function HomeScreen() {
 
     console.log("RTCPeerConnection created");
 
+    // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #1 Start
+    // const iceDiagnosticStart = Date.now();
+
+    // (pc as any).addEventListener("icecandidate", (event: any) => {
+    //   if (
+    //     attempt !== callAttemptRef.current ||
+    //     peerConnectionRef.current !== pc
+    //   )
+    //     return;
+
+    //   const candidate: string | undefined = event?.candidate?.candidate;
+
+    //   if (!candidate) {
+    //     console.log(
+    //       "[ICE-DIAG] end-of-candidates",
+    //       Date.now() - iceDiagnosticStart,
+    //     );
+    //     return;
+    //   }
+
+    //   const kind =
+    //     /\btyp (host|srflx|relay|prflx)\b/.exec(candidate)?.[1] ?? "unknown";
+
+    //   const protocol =
+    //     /^candidate:\S+ \d+ (udp|tcp) /i.exec(candidate)?.[1] ?? "unknown";
+
+    //   console.log("[ICE-DIAG] candidate", {
+    //     kind,
+    //     protocol,
+    //     elapsedMs: Date.now() - iceDiagnosticStart,
+    //   });
+    // });
+    // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #1 End
+
     /*
      * Step 16 — initial states.
      *
@@ -1265,6 +1299,10 @@ export default function HomeScreen() {
 
       // Bound signaling (including response body); never retry automatically.
       offerTimer = setTimeout(() => controller.abort(), 30000);
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #2 Start: HTTPS offer timing
+      // const offerStartedAt = Date.now();
+      // console.log("[ICE-DIAG] HTTPS offer started");
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #2 End: HTTPS offer timing
       const response = await fetch(`${gatewayUrl}/offer`, {
         method: "POST",
         signal: controller.signal,
@@ -1281,6 +1319,13 @@ export default function HomeScreen() {
           type: localDescription.type,
         }),
       });
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #3 Start: HTTPS response headers
+      // console.log("[ICE-DIAG] HTTPS response headers", {
+      //   elapsedMs: Date.now() - offerStartedAt,
+      //   status: response.status,
+      // });
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #3 End: HTTPS response headers
+
       if (attempt !== callAttemptRef.current) return;
 
       /*
@@ -1300,6 +1345,11 @@ export default function HomeScreen() {
        */
       // Step 19D.13A.3 K — EDIT 6: the protected answer also carries call_id.
       const answer: unknown = await response.json();
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #4 Start: HTTPS response body
+      // console.log("[ICE-DIAG] HTTPS answer fully received", {
+      //   elapsedMs: Date.now() - offerStartedAt,
+      // });
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #4 End: HTTPS response body
       if (attempt !== callAttemptRef.current) return;
       clearTimeout(offerTimer);
       offerTimer = undefined;
@@ -1328,12 +1378,19 @@ export default function HomeScreen() {
       setStatus("Applying gateway WebRTC answer...");
 
       // Step 19D.13A.3 K — EDIT 7: apply only verified SDP and type.
+      // const remoteDescriptionStartedAt = Date.now();
       await pc.setRemoteDescription(
         new RTCSessionDescription({
           type: "answer",
           sdp: parsed.sdp as string,
         }),
       );
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #5 Start: Remote description applied
+      // console.log("[ICE-DIAG] Remote description applied", {
+      //   elapsedMs: Date.now() - remoteDescriptionStartedAt,
+      //   totalSinceOfferMs: Date.now() - offerStartedAt,
+      // });
+      // Step 19D.22.2.5 — Temporary ICE candidate diagnostics #5 End: Remote description applied
       if (attempt !== callAttemptRef.current) return;
 
       console.log("Remote description set");
